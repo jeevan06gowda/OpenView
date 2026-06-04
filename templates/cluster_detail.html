@@ -1,0 +1,730 @@
+{% extends "base.html" %} {% block title %}{{ app_name }} &middot; {{
+cluster.name }}{% endblock %}
+
+{# Reusable inline usage bar for table cells (heap/disk). #}
+{% macro usage_bar(value) %}
+  {% if value is none %}
+  <span class="text-secondary">—</span>
+  {% else %}
+  {% set color = 'success' if value < 70 else ('warning' if value < 85 else 'danger') %}
+  <div class="d-flex align-items-center">
+    <div class="usage-track flex-grow-1 me-2">
+      <div class="usage-fill bg-{{ color }}" style="width: {{ value if value <= 100 else 100 }}%;"></div>
+    </div>
+    <span class="small text-{{ color }} fw-semibold" style="width: 3rem;">{{ '%.0f'|format(value) }}%</span>
+  </div>
+  {% endif %}
+{% endmacro %}
+
+{% block content %}
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="/clusters">Clusters</a></li>
+    <li class="breadcrumb-item active" aria-current="page">
+      {{ cluster.name }}
+    </li>
+  </ol>
+</nav>
+
+<!-- Dashboard header -->
+<div
+  class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4"
+>
+  <div class="d-flex align-items-center flex-wrap gap-2">
+    <h1 class="h3 mb-0 me-1">{{ cluster.name }}</h1>
+    <span class="badge text-bg-secondary text-uppercase">{{ cluster.environment }}</span>
+    {% if probe.es_version %}
+    <span class="badge text-bg-light border">
+      <i class="bi bi-tag me-1"></i>{{ probe.es_version }}
+    </span>
+    {% endif %}
+    <span class="badge text-bg-{{ probe.color }}">
+      {% if probe.is_connected %}
+      <i class="bi bi-check-circle-fill me-1"></i>Connected
+      {% elif probe.state.value == 'auth_error' %}
+      <i class="bi bi-shield-lock-fill me-1"></i>Auth failed
+      {% elif probe.state.value == 'unreachable' %}
+      <i class="bi bi-plug-fill me-1"></i>Unreachable
+      {% else %}
+      <i class="bi bi-exclamation-octagon-fill me-1"></i>Error
+      {% endif %}
+    </span>
+  </div>
+  <a href="/clusters/{{ cluster.id }}" class="btn btn-outline-secondary btn-sm">
+    <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+  </a>
+</div>
+
+{% if not probe.is_connected %}
+<!-- Not connected: show the reason and the (non-secret) connection details -->
+<div class="alert alert-{{ probe.color }} d-flex align-items-start" role="alert">
+  <i class="bi bi-exclamation-triangle-fill me-2 fs-5"></i>
+  <div>{{ probe.message }}</div>
+</div>
+<div class="card shadow-sm border-0">
+  <div class="card-body">
+    <h5 class="card-title mb-3">
+      <i class="bi bi-info-circle me-1"></i>Connection details
+    </h5>
+    <dl class="row mb-0 small">
+      <dt class="col-sm-3 text-secondary">Hosts</dt>
+      <dd class="col-sm-9">
+        {% for host in cluster.hosts %}<div><code>{{ host }}</code></div>{% endfor %}
+      </dd>
+      <dt class="col-sm-3 text-secondary">Auth type</dt>
+      <dd class="col-sm-9">{{ cluster.auth.type }}</dd>
+      <dt class="col-sm-3 text-secondary">TLS verify</dt>
+      <dd class="col-sm-9">{{ cluster.tls.verify }}</dd>
+    </dl>
+  </div>
+</div>
+{% elif diagnostics %}
+
+{% set ch = diagnostics.cluster %}
+{% set unassigned_count = diagnostics.unassigned_shards.count if diagnostics.unassigned_shards else None %}
+{% set pending_count = diagnostics.pending_tasks.count if diagnostics.pending_tasks else None %}
+{% set node_count = ch.number_of_nodes if ch and ch.number_of_nodes is not none else diagnostics.nodes|length %}
+
+<!-- ===================== Health score (prominent) ===================== -->
+{% if health %}
+<div class="card shadow-sm border-0 mb-4 score-hero">
+  <div class="card-body">
+    <div class="row align-items-center g-4">
+      <div class="col-auto">
+        <div
+          class="score-gauge"
+          style="--score: {{ health.score }}; --gauge-color: {{ health.hex_color }};"
+          role="img"
+          aria-label="Health score {{ health.score }} out of 100"
+        >
+          <div class="score-gauge-inner">
+            <div class="score-number">{{ health.score }}</div>
+            <div class="score-outof">/ 100</div>
+          </div>
+        </div>
+      </div>
+      <div class="col">
+        <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+          <h2 class="h4 mb-0">Health Score</h2>
+          <span class="badge text-bg-{{ health.color }} text-uppercase">
+            {{ health.status_label }}
+          </span>
+        </div>
+        {% if health.deductions %}
+        <p class="text-secondary small mb-2">
+          {{ health.total_deducted }} point(s) deducted across
+          {{ health.deductions|length }} issue(s):
+        </p>
+        <div class="d-flex flex-column gap-1">
+          {% for d in health.deductions %}
+          <div class="d-flex align-items-start small">
+            <span class="badge text-bg-{{ 'danger' if d.severity.value == 'critical' else 'warning' }} me-2">
+              &minus;{{ d.points }}
+            </span>
+            <span>
+              <span class="fw-semibold">{{ d.category }}:</span>
+              <span class="text-secondary">{{ d.detail }}</span>
+            </span>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <p class="text-success mb-0">
+          <i class="bi bi-check-circle-fill me-1"></i>No issues detected. The
+          cluster looks healthy.
+        </p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<!-- ===================== Recommendations ===================== -->
+<div class="mb-4">
+  <h2 class="h5 mb-3">
+    <i class="bi bi-lightbulb me-2"></i>Recommendations
+    {% if recommendations %}
+    <span class="badge text-bg-light border ms-1">{{ recommendations|length }}</span>
+    {% endif %}
+  </h2>
+  {% if recommendations %}
+  <div class="row g-3">
+    {% for rec in recommendations %}
+    <div class="col-lg-6">
+      <div class="alert alert-{{ rec.color }} border-0 shadow-sm h-100 mb-0" role="alert">
+        <div class="d-flex align-items-center mb-2">
+          <i class="bi bi-{{ rec.icon }} me-2 fs-5"></i>
+          <h3 class="h6 mb-0 flex-grow-1">{{ rec.title }}</h3>
+          <span class="badge text-bg-{{ rec.color }} text-uppercase">
+            {{ rec.severity.value }}
+          </span>
+        </div>
+        <p class="small mb-2">{{ rec.summary }}</p>
+        <div class="fw-semibold small text-uppercase mb-1">What to check next</div>
+        <ul class="list-unstyled mb-0 small">
+          {% for action in rec.actions %}
+          <li class="d-flex mb-1">
+            <i class="bi bi-arrow-right-short me-1"></i>
+            <span>
+              <span class="fw-semibold">{{ action.label }}</span>
+              {% if action.hint %}
+              <span class="d-block text-secondary">{{ action.hint }}</span>
+              {% endif %}
+            </span>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="alert alert-success border-0 shadow-sm mb-0" role="alert">
+    <i class="bi bi-check-circle-fill me-2"></i>No action needed — no issues
+    were detected in the collected diagnostics.
+  </div>
+  {% endif %}
+</div>
+
+<!-- ===================== 1. Health summary cards ===================== -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-xl-3">
+    <div class="card stat-card shadow-sm border-0 border-start border-4 border-{{ ch.status_color if ch else 'secondary' }} h-100">
+      <div class="card-body">
+        <div class="stat-label">Cluster Health</div>
+        <div class="d-flex align-items-center mt-1">
+          <span class="status-dot bg-{{ ch.status_color if ch else 'secondary' }} me-2"></span>
+          <span class="stat-value text-capitalize">{{ ch.status if ch and ch.status else 'unknown' }}</span>
+        </div>
+        {% if ch and ch.active_shards_percent is not none %}
+        <div class="text-secondary small mt-1">
+          {{ '%.1f'|format(ch.active_shards_percent) }}% shards active
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-6 col-xl-3">
+    <div class="card stat-card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <div class="stat-label">Nodes</div>
+        <div class="stat-value mt-1">
+          <i class="bi bi-hdd-stack text-primary me-1"></i>{{ node_count }}
+        </div>
+        {% if ch and ch.number_of_data_nodes is not none %}
+        <div class="text-secondary small mt-1">{{ ch.number_of_data_nodes }} data node(s)</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-6 col-xl-3">
+    <div class="card stat-card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <div class="stat-label">Unassigned Shards</div>
+        <div class="stat-value mt-1 text-{{ 'danger' if unassigned_count else 'success' }}">
+          <i class="bi bi-diagram-2 me-1"></i>{{ unassigned_count if unassigned_count is not none else '—' }}
+        </div>
+        {% if ch and ch.relocating_shards is not none %}
+        <div class="text-secondary small mt-1">{{ ch.relocating_shards }} relocating</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-6 col-xl-3">
+    <div class="card stat-card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <div class="stat-label">Pending Tasks</div>
+        <div class="stat-value mt-1 text-{{ 'warning' if pending_count else 'success' }}">
+          <i class="bi bi-list-task me-1"></i>{{ pending_count if pending_count is not none else '—' }}
+        </div>
+        {% if ch and ch.initializing_shards is not none %}
+        <div class="text-secondary small mt-1">{{ ch.initializing_shards }} initializing shards</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== Charts ===================== -->
+<div class="row g-3 mb-4">
+  <div class="col-lg-4">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-header bg-body fw-semibold">
+        <i class="bi bi-memory me-2"></i>Heap Usage by Node
+      </div>
+      <div class="card-body">
+        <div class="chart-box"><canvas id="heapChart"></canvas></div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-header bg-body fw-semibold">
+        <i class="bi bi-hdd me-2"></i>Disk Usage by Node
+      </div>
+      <div class="card-body">
+        <div class="chart-box"><canvas id="diskChart"></canvas></div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-header bg-body fw-semibold">
+        <i class="bi bi-archive me-2"></i>Top 10 Largest Indices
+      </div>
+      <div class="card-body">
+        <div class="chart-box"><canvas id="indicesChart"></canvas></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% macro section_error(diagnostics, key) %}
+<div class="alert alert-danger d-flex align-items-start mb-0" role="alert">
+  <i class="bi bi-exclamation-triangle-fill me-2"></i>
+  <div class="small">{{ diagnostics.errors.get(key) }}</div>
+</div>
+{% endmacro %}
+
+<!-- ===================== 2. Node Health Table ===================== -->
+<div class="card shadow-sm border-0 mb-4">
+  <div class="card-header bg-body d-flex align-items-center">
+    <i class="bi bi-hdd-stack me-2"></i><span class="fw-semibold">Node Health</span>
+    <span class="badge text-bg-light border ms-2">{{ diagnostics.nodes|length }}</span>
+  </div>
+  <div class="card-body">
+    {% if diagnostics.errors.get('nodes') %}{{ section_error(diagnostics, 'nodes') }}
+    {% elif diagnostics.nodes %}
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle mb-0">
+        <thead>
+          <tr>
+            <th>Node</th>
+            <th style="min-width: 120px;">Heap %</th>
+            <th style="min-width: 120px;">Disk %</th>
+            <th class="text-end">CPU %</th>
+            <th class="text-end">Load (1m)</th>
+            <th class="text-end">Young GC</th>
+            <th class="text-end">Old GC</th>
+            <th class="text-end">Open FDs</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for n in diagnostics.nodes %}
+          <tr>
+            <td>
+              <div class="fw-semibold">{{ n.name or n.node_id }}</div>
+              <div class="text-secondary small">{{ n.roles|join(', ') }}</div>
+            </td>
+            <td>{{ usage_bar(n.heap_percent) }}</td>
+            <td>{{ usage_bar(n.disk_percent) }}</td>
+            <td class="text-end">{{ n.cpu_percent if n.cpu_percent is not none else '—' }}</td>
+            <td class="text-end">{{ n.load_average_1m if n.load_average_1m is not none else '—' }}</td>
+            <td class="text-end">
+              {{ n.young_gc_count if n.young_gc_count is not none else '—' }}
+              <span class="text-secondary small">({{ n.young_gc_millis if n.young_gc_millis is not none else '—' }} ms)</span>
+            </td>
+            <td class="text-end">
+              {{ n.old_gc_count if n.old_gc_count is not none else '—' }}
+              <span class="text-secondary small">({{ n.old_gc_millis if n.old_gc_millis is not none else '—' }} ms)</span>
+            </td>
+            <td class="text-end">
+              {{ n.open_file_descriptors if n.open_file_descriptors is not none else '—' }}
+              {% if n.max_file_descriptors %}<span class="text-secondary small">/ {{ n.max_file_descriptors }}</span>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<div class="text-secondary small">No node data available.</div>{% endif %}
+  </div>
+</div>
+
+<!-- ===================== 3. Largest Indices Table ===================== -->
+<div class="card shadow-sm border-0 mb-4">
+  <div class="card-header bg-body d-flex align-items-center">
+    <i class="bi bi-archive me-2"></i><span class="fw-semibold">Largest Indices</span>
+    <span class="badge text-bg-light border ms-2">{{ largest_indices|length }}</span>
+  </div>
+  <div class="card-body">
+    {% if diagnostics.errors.get('indices') %}{{ section_error(diagnostics, 'indices') }}
+    {% elif largest_indices %}
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle mb-0">
+        <thead>
+          <tr>
+            <th>Index</th>
+            <th>Health</th>
+            <th class="text-end">Docs</th>
+            <th class="text-end">Store size</th>
+            <th class="text-end">Shards</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for idx in largest_indices %}
+          <tr>
+            <td class="fw-semibold">{{ idx.name }}</td>
+            <td><span class="badge text-bg-{{ idx.health_color }}">{{ idx.health or '—' }}</span></td>
+            <td class="text-end">{{ '{:,}'.format(idx.doc_count) if idx.doc_count is not none else '—' }}</td>
+            <td class="text-end">{{ idx.store_size_human }}</td>
+            <td class="text-end">
+              {{ idx.shard_count if idx.shard_count is not none else '—' }}
+              {% if idx.primaries is not none %}<span class="text-secondary small">({{ idx.primaries }}p / {{ idx.replicas if idx.replicas is not none else 0 }}r)</span>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<div class="text-secondary small">No indices found.</div>{% endif %}
+  </div>
+</div>
+
+<!-- ===================== 4. Thread Pool Table ===================== -->
+<div class="card shadow-sm border-0 mb-4">
+  <div class="card-header bg-body fw-semibold">
+    <i class="bi bi-cpu me-2"></i>Thread Pools
+  </div>
+  <div class="card-body">
+    {% if diagnostics.errors.get('thread_pools') %}{{ section_error(diagnostics, 'thread_pools') }}
+    {% elif diagnostics.thread_pools %}
+    <div class="table-responsive">
+      <table class="table table-sm align-middle mb-0">
+        <thead>
+          <tr><th>Pool</th><th class="text-end">Queue</th><th class="text-end">Rejections</th></tr>
+        </thead>
+        <tbody>
+          {% for row in diagnostics.thread_pools.rows() %}
+          <tr>
+            <td class="text-capitalize fw-semibold">{{ row.pool }}</td>
+            <td class="text-end">
+              {% if row.queue %}<span class="text-warning fw-semibold">{{ row.queue }}</span>{% else %}0{% endif %}
+            </td>
+            <td class="text-end">
+              {% if row.rejected %}<span class="text-danger fw-semibold">{{ row.rejected }}</span>{% else %}0{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<div class="text-secondary small">No thread pool data available.</div>{% endif %}
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <!-- ===================== 5. Pending Tasks Table ===================== -->
+  <div class="col-lg-5">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-header bg-body d-flex align-items-center">
+        <i class="bi bi-list-task me-2"></i><span class="fw-semibold">Pending Tasks</span>
+        {% if diagnostics.pending_tasks %}<span class="badge text-bg-light border ms-2">{{ diagnostics.pending_tasks.count }}</span>{% endif %}
+      </div>
+      <div class="card-body">
+        {% if diagnostics.errors.get('pending_tasks') %}{{ section_error(diagnostics, 'pending_tasks') }}
+        {% elif diagnostics.pending_tasks and diagnostics.pending_tasks.count %}
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0">
+            <thead><tr><th>Priority</th><th>Source</th><th class="text-end">In queue</th></tr></thead>
+            <tbody>
+              {% for t in diagnostics.pending_tasks.tasks %}
+              <tr>
+                <td>{{ t.priority or '—' }}</td>
+                <td class="text-truncate" style="max-width: 240px;">{{ t.source or '—' }}</td>
+                <td class="text-end">{{ t.time_in_queue or (t.time_in_queue_millis ~ ' ms') if t.time_in_queue_millis is not none else '—' }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}<div class="text-success small"><i class="bi bi-check-circle me-1"></i>No pending tasks.</div>{% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== 6. Shard Allocation Table ===================== -->
+  <div class="col-lg-7">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-header bg-body d-flex align-items-center">
+        <i class="bi bi-diagram-2 me-2"></i><span class="fw-semibold">Shard Allocation (Unassigned)</span>
+        {% if diagnostics.unassigned_shards %}<span class="badge text-bg-light border ms-2">{{ diagnostics.unassigned_shards.count }}</span>{% endif %}
+      </div>
+      <div class="card-body">
+        {% if diagnostics.errors.get('unassigned_shards') %}{{ section_error(diagnostics, 'unassigned_shards') }}
+        {% elif diagnostics.unassigned_shards and diagnostics.unassigned_shards.count %}
+        <div class="table-responsive">
+          <table class="table table-sm table-hover align-middle mb-0">
+            <thead><tr><th>Index</th><th class="text-end">Shard</th><th>Type</th><th>Reason</th></tr></thead>
+            <tbody>
+              {% for s in diagnostics.unassigned_shards.shards %}
+              <tr>
+                <td>{{ s.index }}</td>
+                <td class="text-end">{{ s.shard }}</td>
+                <td><span class="badge text-bg-{{ 'primary' if s.primary else 'secondary' }}">{{ 'primary' if s.primary else 'replica' }}</span></td>
+                <td class="small text-secondary">{{ s.reason or '—' }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}<div class="text-success small"><i class="bi bi-check-circle me-1"></i>All shards assigned.</div>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== Advanced operational checks ===================== -->
+<hr class="my-4" />
+<h2 class="h5 mb-3"><i class="bi bi-wrench-adjustable me-2"></i>Advanced Operational Checks</h2>
+
+<!-- Snapshots: repositories + history -->
+<div class="row g-3 mb-3">
+  <div class="col-lg-4">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-header bg-body d-flex align-items-center">
+        <i class="bi bi-hdd-network me-2"></i><span class="fw-semibold">Snapshot Repositories</span>
+        {% if diagnostics.snapshots %}<span class="badge text-bg-light border ms-2">{{ diagnostics.snapshots.repositories|length }}</span>{% endif %}
+      </div>
+      <div class="card-body">
+        {% if diagnostics.errors.get('snapshots') %}{{ section_error(diagnostics, 'snapshots') }}
+        {% elif diagnostics.snapshots and diagnostics.snapshots.repositories %}
+        <ul class="list-unstyled mb-0 small">
+          {% for repo in diagnostics.snapshots.repositories %}
+          <li class="d-flex justify-content-between border-bottom py-1">
+            <span class="fw-semibold">{{ repo.name }}</span>
+            <span class="text-secondary">{{ repo.type or '—' }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}<div class="text-secondary small">No snapshot repositories configured.</div>{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-8">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-header bg-body d-flex align-items-center">
+        <i class="bi bi-clock-history me-2"></i><span class="fw-semibold">Snapshot History</span>
+        {% if diagnostics.snapshots and diagnostics.snapshots.failed_count %}
+        <span class="badge text-bg-danger ms-2">{{ diagnostics.snapshots.failed_count }} failed</span>
+        {% endif %}
+      </div>
+      <div class="card-body">
+        {% if diagnostics.errors.get('snapshots') %}{{ section_error(diagnostics, 'snapshots') }}
+        {% elif diagnostics.snapshots and diagnostics.snapshots.snapshots %}
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0">
+            <thead><tr><th>Snapshot</th><th>Repository</th><th>State</th><th class="text-end">Shards (fail/total)</th></tr></thead>
+            <tbody>
+              {% for s in diagnostics.snapshots.snapshots %}
+              <tr>
+                <td class="fw-semibold">{{ s.snapshot }}</td>
+                <td class="text-secondary">{{ s.repository }}</td>
+                <td><span class="badge text-bg-{{ s.state_color }}">{{ s.state or '—' }}</span></td>
+                <td class="text-end">
+                  {% if s.failed_shards %}<span class="text-danger fw-semibold">{{ s.failed_shards }}</span>{% else %}0{% endif %}
+                  / {{ s.total_shards if s.total_shards is not none else '—' }}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}<div class="text-secondary small">No snapshots found.</div>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Allocation status -->
+<div class="card shadow-sm border-0 mb-3">
+  <div class="card-header bg-body fw-semibold"><i class="bi bi-pie-chart me-2"></i>Allocation Status</div>
+  <div class="card-body">
+    {% if diagnostics.errors.get('allocation') %}{{ section_error(diagnostics, 'allocation') }}
+    {% elif diagnostics.allocation and diagnostics.allocation.entries %}
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle mb-0">
+        <thead><tr><th>Node</th><th class="text-end">Shards</th><th style="min-width:140px;">Disk used</th><th class="text-end">Used / Total</th></tr></thead>
+        <tbody>
+          {% for e in diagnostics.allocation.entries %}
+          <tr class="{{ 'table-warning' if e.is_unassigned else '' }}">
+            <td class="fw-semibold">{{ e.node }}{% if e.is_unassigned %} <span class="badge text-bg-secondary">unassigned</span>{% endif %}</td>
+            <td class="text-end">{{ e.shards if e.shards is not none else '—' }}</td>
+            <td>{{ usage_bar(e.disk_percent) }}</td>
+            <td class="text-end small text-secondary">
+              {% if e.disk_used_bytes is not none %}{{ e.disk_used_human }} / {{ e.disk_total_human }}{% else %}—{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<div class="text-secondary small">No allocation data available.</div>{% endif %}
+  </div>
+</div>
+
+<!-- Recovery + Long-running tasks -->
+<div class="row g-3 mb-3">
+  <div class="col-lg-7">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-header bg-body d-flex align-items-center">
+        <i class="bi bi-arrow-repeat me-2"></i><span class="fw-semibold">Recovery Status</span>
+        {% if diagnostics.recovery %}<span class="badge text-bg-light border ms-2">{{ diagnostics.recovery.count }} active</span>{% endif %}
+      </div>
+      <div class="card-body">
+        {% if diagnostics.errors.get('recovery') %}{{ section_error(diagnostics, 'recovery') }}
+        {% elif diagnostics.recovery and diagnostics.recovery.count %}
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0">
+            <thead><tr><th>Index</th><th class="text-end">Shard</th><th>Stage</th><th>Type</th><th style="min-width:120px;">Progress</th></tr></thead>
+            <tbody>
+              {% for r in diagnostics.recovery.shards %}
+              <tr>
+                <td>{{ r.index }}</td>
+                <td class="text-end">{{ r.shard }}</td>
+                <td><span class="badge text-bg-info">{{ r.stage or '—' }}</span></td>
+                <td class="small text-secondary">{{ r.type or '—' }}</td>
+                <td>{{ usage_bar(r.bytes_percent) }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}<div class="text-success small"><i class="bi bi-check-circle me-1"></i>No active recoveries.</div>{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-header bg-body d-flex align-items-center">
+        <i class="bi bi-hourglass-split me-2"></i><span class="fw-semibold">Long-Running Tasks</span>
+        {% if diagnostics.long_running_tasks %}<span class="badge text-bg-light border ms-2">{{ diagnostics.long_running_tasks.count }}</span>{% endif %}
+      </div>
+      <div class="card-body">
+        {% if diagnostics.errors.get('long_running_tasks') %}{{ section_error(diagnostics, 'long_running_tasks') }}
+        {% elif diagnostics.long_running_tasks and diagnostics.long_running_tasks.count %}
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0">
+            <thead><tr><th>Action</th><th>Node</th><th class="text-end">Running</th></tr></thead>
+            <tbody>
+              {% for t in diagnostics.long_running_tasks.tasks %}
+              <tr>
+                <td class="text-truncate" style="max-width:200px;">{{ t.action or '—' }}</td>
+                <td class="small text-secondary">{{ t.node or '—' }}</td>
+                <td class="text-end fw-semibold text-warning">{{ t.running_time_human }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}<div class="text-success small"><i class="bi bi-check-circle me-1"></i>No long-running tasks.</div>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Memory & caches: segments, query/request cache, fielddata, breakers -->
+<div class="row g-3 mb-3">
+  <div class="col-md-6 col-xl-3">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-header bg-body fw-semibold"><i class="bi bi-layers me-2"></i>Segments</div>
+      <div class="card-body small">
+        {% if diagnostics.errors.get('segments') %}{{ section_error(diagnostics, 'segments') }}
+        {% elif diagnostics.segments %}
+        <dl class="row mb-0">
+          <dt class="col-7 text-secondary fw-normal">Total segments</dt>
+          <dd class="col-5 text-end">{{ '{:,}'.format(diagnostics.segments.total_count) }}</dd>
+          <dt class="col-7 text-secondary fw-normal">Avg / node</dt>
+          <dd class="col-5 text-end">{{ diagnostics.segments.avg_per_node }}</dd>
+          <dt class="col-7 text-secondary fw-normal">Memory</dt>
+          <dd class="col-5 text-end">{{ diagnostics.segments.memory_human }}</dd>
+        </dl>
+        {% else %}<div class="text-secondary">No data.</div>{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6 col-xl-3">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-header bg-body fw-semibold"><i class="bi bi-database me-2"></i>Caches</div>
+      <div class="card-body small">
+        {% if diagnostics.errors.get('caches') %}{{ section_error(diagnostics, 'caches') }}
+        {% elif diagnostics.caches %}
+        {% set c = diagnostics.caches %}
+        <dl class="row mb-0">
+          <dt class="col-7 text-secondary fw-normal">Query cache</dt>
+          <dd class="col-5 text-end">{{ c.query_cache_memory_human }}</dd>
+          <dt class="col-7 text-secondary fw-normal">Query hit ratio</dt>
+          <dd class="col-5 text-end">{{ c.query_cache_hit_ratio }}%</dd>
+          <dt class="col-7 text-secondary fw-normal">Request cache</dt>
+          <dd class="col-5 text-end">{{ c.request_cache_memory_human }}</dd>
+          <dt class="col-7 text-secondary fw-normal">Request hit ratio</dt>
+          <dd class="col-5 text-end">{{ c.request_cache_hit_ratio }}%</dd>
+        </dl>
+        {% else %}<div class="text-secondary">No data.</div>{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6 col-xl-3">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-header bg-body fw-semibold"><i class="bi bi-funnel me-2"></i>Fielddata</div>
+      <div class="card-body small">
+        {% if diagnostics.errors.get('caches') %}{{ section_error(diagnostics, 'caches') }}
+        {% elif diagnostics.caches %}
+        <dl class="row mb-0">
+          <dt class="col-7 text-secondary fw-normal">Memory</dt>
+          <dd class="col-5 text-end">{{ diagnostics.caches.fielddata_memory_human }}</dd>
+          <dt class="col-7 text-secondary fw-normal">Evictions</dt>
+          <dd class="col-5 text-end">
+            {% if diagnostics.caches.fielddata_evictions %}<span class="text-danger fw-semibold">{{ diagnostics.caches.fielddata_evictions }}</span>{% else %}0{% endif %}
+          </dd>
+        </dl>
+        {% else %}<div class="text-secondary">No data.</div>{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6 col-xl-3">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-header bg-body d-flex align-items-center">
+        <i class="bi bi-shield-exclamation me-2"></i><span class="fw-semibold">Circuit Breakers</span>
+        {% if diagnostics.breakers and diagnostics.breakers.total_tripped %}
+        <span class="badge text-bg-danger ms-2">{{ diagnostics.breakers.total_tripped }} tripped</span>
+        {% endif %}
+      </div>
+      <div class="card-body small">
+        {% if diagnostics.errors.get('breakers') %}{{ section_error(diagnostics, 'breakers') }}
+        {% elif diagnostics.breakers and diagnostics.breakers.breakers %}
+        <table class="table table-sm mb-0">
+          <tbody>
+            {% for b in diagnostics.breakers.breakers %}
+            <tr>
+              <td class="text-capitalize">{{ b.name }}</td>
+              <td class="text-end text-secondary">{{ b.used_percent }}%</td>
+              <td class="text-end">
+                {% if b.tripped %}<span class="text-danger fw-semibold">{{ b.tripped }}</span>{% else %}0{% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}<div class="text-secondary">No data.</div>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Chart data embedded for the front-end (no extra round-trip needed). -->
+<script id="dashboard-data" type="application/json">
+  {{ chart_data|tojson }}
+</script>
+{% else %}
+<div class="alert alert-warning">Connected, but no diagnostics were collected.</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/dashboard.js"></script>
+{% endblock %}

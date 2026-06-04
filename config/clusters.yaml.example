@@ -1,0 +1,63 @@
+# ---------------------------------------------------------------------------
+# ES Doctor cluster configuration (EXAMPLE)
+# ---------------------------------------------------------------------------
+# Copy this file to clusters.yaml and edit it for your environment:
+#
+#     cp config/clusters.yaml.example config/clusters.yaml
+#
+# This file is the ONLY place that contains environment-specific data. The
+# application image itself is completely generic. Point the app at this file
+# with the ESDOCTOR_CONFIG environment variable (defaults to
+# config/clusters.yaml).
+#
+# Secrets:
+#   Avoid committing real passwords. Use ${ENV_VAR} placeholders and inject
+#   the values at runtime, e.g.:
+#       password: "${ES_PROD_PASSWORD}"
+#   You can also provide an inline default: "${ES_PROD_PASSWORD:-changeme}".
+# ---------------------------------------------------------------------------
+
+clusters:
+  # ----- A simple, anonymous local cluster -----
+  - id: local-dev
+    name: Local Development
+    environment: dev
+    description: A single-node cluster running on the developer machine.
+    hosts:
+      - http://localhost:9200
+    auth:
+      type: none
+    tls:
+      verify: false
+
+  # ----- A secured cluster using basic auth + HTTPS -----
+  - id: staging
+    name: Staging Cluster
+    environment: staging
+    description: Shared staging environment.
+    hosts:
+      - https://es-staging.example.internal:9200
+    auth:
+      type: basic
+      username: "${ES_STAGING_USER:-elastic}"
+      password: "${ES_STAGING_PASSWORD}"
+    tls:
+      verify: true
+      ca_cert: /certs/staging-ca.pem
+    request_timeout: 15
+
+  # ----- A production cluster using an API key -----
+  - id: prod
+    name: Production Cluster
+    environment: prod
+    description: Multi-node production cluster. Read-only diagnostics only.
+    hosts:
+      - https://es-prod-1.example.internal:9200
+      - https://es-prod-2.example.internal:9200
+    auth:
+      type: api_key
+      api_key: "${ES_PROD_API_KEY}"
+    tls:
+      verify: true
+      ca_cert: /certs/prod-ca.pem
+    request_timeout: 20

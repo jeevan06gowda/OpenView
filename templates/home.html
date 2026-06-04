@@ -1,0 +1,66 @@
+{% extends "base.html" %} {% block title %}{{ app_name }} &middot; Home{%
+endblock %} {% block content %}
+<div class="p-4 p-md-5 mb-4 rounded-3 bg-body shadow-sm border">
+  <div class="row align-items-center g-4">
+    <div class="col-lg-8">
+      <h1 class="display-6 fw-bold mb-2">
+        <i class="bi bi-heart-pulse text-primary me-2"></i>Diagnose your
+        Elasticsearch clusters
+      </h1>
+      <p class="lead text-secondary mb-3">
+        {{ app_name }} helps engineers troubleshoot clusters without manually
+        running Elasticsearch APIs. Pick a cluster and let the doctor do the
+        digging.
+      </p>
+      <a href="/clusters" class="btn btn-primary btn-lg">
+        <i class="bi bi-search me-1"></i>Select a cluster
+      </a>
+    </div>
+    <div class="col-lg-4 text-center">
+      <div class="display-3 fw-bold text-primary">{{ cluster_count }}</div>
+      <div class="text-secondary text-uppercase small fw-semibold">
+        configured cluster{{ '' if cluster_count == 1 else 's' }}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-md-4">
+    <div class="card h-100 shadow-sm border-0">
+      <div class="card-body">
+        <div class="fs-2 text-primary mb-2"><i class="bi bi-heart-pulse"></i></div>
+        <h5 class="card-title">Cluster health</h5>
+        <p class="card-text text-secondary small">
+          Surface status, node counts and shard allocation at a glance.
+          <span class="badge text-bg-secondary">coming soon</span>
+        </p>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="card h-100 shadow-sm border-0">
+      <div class="card-body">
+        <div class="fs-2 text-primary mb-2"><i class="bi bi-hdd-stack"></i></div>
+        <h5 class="card-title">Node insights</h5>
+        <p class="card-text text-secondary small">
+          Spot hot nodes, JVM pressure and disk watermarks.
+          <span class="badge text-bg-secondary">coming soon</span>
+        </p>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="card h-100 shadow-sm border-0">
+      <div class="card-body">
+        <div class="fs-2 text-primary mb-2"><i class="bi bi-lightbulb"></i></div>
+        <h5 class="card-title">Guided recommendations</h5>
+        <p class="card-text text-secondary small">
+          Turn raw stats into clear, actionable advice.
+          <span class="badge text-bg-secondary">coming soon</span>
+        </p>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

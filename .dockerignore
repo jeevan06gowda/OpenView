@@ -1,0 +1,18 @@
+# Keep the build context small and free of secrets.
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.git/
+.gitignore
+.idea/
+.vscode/
+*.md
+tests/
+
+# Never bake real configuration or certificates into the image.
+config/clusters.yaml
+*.pem
+*.crt
+*.key

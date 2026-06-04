@@ -1,0 +1,123 @@
+/* ES Doctor - application styles.
+   Bootstrap 5 handles the heavy lifting; this file holds small overrides
+   and brand touches only. */
+
+:root {
+  --esd-accent: #0d6efd;
+}
+
+body {
+  font-family:
+    system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+.navbar-brand i {
+  vertical-align: -2px;
+}
+
+/* Subtle lift on interactive cards. */
+.card {
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.card.shadow-sm:hover {
+  transform: translateY(-2px);
+}
+
+/* Make code snippets in tables/detail lists easy to scan. */
+code {
+  color: var(--esd-accent);
+  word-break: break-all;
+}
+
+footer {
+  font-size: 0.85rem;
+}
+
+/* ----- Operations dashboard ----- */
+
+/* Summary stat cards. */
+.stat-card .stat-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--bs-secondary-color);
+}
+
+.stat-card .stat-value {
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+/* Coloured status dot for cluster health. */
+.status-dot {
+  display: inline-block;
+  width: 0.85rem;
+  height: 0.85rem;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* Inline utilisation bars inside the node table. */
+.usage-track {
+  height: 0.5rem;
+  min-width: 60px;
+  background-color: var(--bs-secondary-bg);
+  border-radius: 1rem;
+  overflow: hidden;
+}
+
+.usage-fill {
+  height: 100%;
+  border-radius: 1rem;
+  transition: width 0.3s ease;
+}
+
+/* Fixed-height container so charts size predictably and stay responsive. */
+.chart-box {
+  position: relative;
+  height: 260px;
+}
+
+/* ----- Health score gauge ----- */
+
+/* Circular gauge driven by two CSS custom properties:
+   --score (0-100) controls the fill arc, --gauge-color sets the colour. */
+.score-gauge {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  background: conic-gradient(
+    var(--gauge-color) calc(var(--score) * 1%),
+    var(--bs-secondary-bg) 0
+  );
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.score-gauge-inner {
+  position: relative;
+  width: 100px;
+  height: 100px;
+  border-radius: 50%;
+  background: var(--bs-body-bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.score-number {
+  font-size: 2.1rem;
+  font-weight: 700;
+}
+
+.score-outof {
+  font-size: 0.75rem;
+  color: var(--bs-secondary-color);
+}
