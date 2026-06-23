@@ -1,7 +1,7 @@
-# ES Doctor - generic Elasticsearch diagnostics web app.
+# OpenView - generic Elasticsearch diagnostics web app.
 #
 # The image contains NO environment-specific data. At runtime, mount a
-# clusters.yaml file and (optionally) point ESDOCTOR_CONFIG at it. The same
+# clusters.yaml file and (optionally) point OPENVIEW_CONFIG at it. The same
 # image then works for any Elasticsearch environment.
 
 FROM python:3.12-slim
@@ -10,7 +10,7 @@ FROM python:3.12-slim
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
-    ESDOCTOR_CONFIG=/config/clusters.yaml
+    OPENVIEW_CONFIG=/config/clusters.yaml
 
 WORKDIR /app
 
@@ -22,10 +22,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 
 # Run as a non-root user for safety.
-RUN useradd --create-home --uid 10001 esdoctor \
+RUN useradd --create-home --uid 10001 openview \
     && mkdir -p /config \
-    && chown -R esdoctor:esdoctor /app /config
-USER esdoctor
+    && chown -R openview:openview /app /config
+USER openview
 
 EXPOSE 8000
 

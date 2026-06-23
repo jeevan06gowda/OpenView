@@ -1,4 +1,4 @@
-"""Configuration package for ES Doctor.
+"""Configuration package for OpenView.
 
 Exposes the cluster configuration models and the loader used to read the
 external YAML file. Nothing in this package contains environment-specific
@@ -10,19 +10,28 @@ from .loader import (
     ClusterAuth,
     ClusterTLS,
     ConfigError,
-    ESDoctorConfig,
+    OpenViewConfig,
+    Role,
+    SecurityConfig,
+    UserConfig,
     get_config,
     load_config,
     reload_config,
 )
+from .secrets import get_secret, resolve_secrets
 
 __all__ = [
     "ClusterConfig",
     "ClusterAuth",
     "ClusterTLS",
     "ConfigError",
-    "ESDoctorConfig",
+    "OpenViewConfig",
+    "Role",
+    "SecurityConfig",
+    "UserConfig",
     "get_config",
     "load_config",
     "reload_config",
+    "get_secret",
+    "resolve_secrets",
 ]

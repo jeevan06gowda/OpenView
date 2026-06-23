@@ -1,0 +1,44 @@
+# ---------------------------------------------------------------------------
+# OpenView - example deployment using Docker secrets.
+# ---------------------------------------------------------------------------
+# Secrets are mounted as files under /run/secrets/<name>. We point the app's
+# ${NAME} placeholders at them using the "<NAME>_FILE" convention, so NO
+# credentials live in the image, the compose file, or clusters.yaml.
+#
+# Setup:
+#   mkdir -p secrets
+#   python -c "import secrets;print(secrets.token_urlsafe(48))" > secrets/openview_secret_key.txt
+#   python -m security.hash_tool 'admin-password' > secrets/openview_admin_hash.txt
+#   printf 'my-es-password' > secrets/es_staging_password.txt
+#   cp config/clusters.yaml.example config/clusters.yaml   # then edit
+#   docker compose up --build
+# ---------------------------------------------------------------------------
+
+services:
+  openview:
+    build: .
+    image: openview:latest
+    ports:
+      - "8000:8000"
+    environment:
+      # Resolve ${NAME} placeholders in clusters.yaml from mounted secret files.
+      OPENVIEW_SECRET_KEY_FILE: /run/secrets/openview_secret_key
+      OPENVIEW_ADMIN_HASH_FILE: /run/secrets/openview_admin_hash
+      ES_STAGING_PASSWORD_FILE: /run/secrets/es_staging_password
+    volumes:
+      - ./config/clusters.yaml:/config/clusters.yaml:ro
+    secrets:
+      - openview_secret_key
+      - openview_admin_hash
+      - es_staging_password
+    restart: unless-stopped
+
+# File-based secrets for local/Compose use. In Swarm, use `external: true`
+# secrets created with `docker secret create` instead.
+secrets:
+  openview_secret_key:
+    file: ./secrets/openview_secret_key.txt
+  openview_admin_hash:
+    file: ./secrets/openview_admin_hash.txt
+  es_staging_password:
+    file: ./secrets/es_staging_password.txt

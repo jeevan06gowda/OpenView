@@ -1,4 +1,4 @@
-// ES Doctor - shared front-end helpers.
+// OpenView - shared front-end helpers.
 //
 // Kept intentionally small for the skeleton. Chart.js and Bootstrap are loaded
 // in base.html; future diagnostic pages can build on the helpers below.
@@ -18,8 +18,8 @@
   });
 
   // Tiny helper future pages can reuse to spin up a Chart.js line chart.
-  window.ESDoctor = window.ESDoctor || {};
-  window.ESDoctor.renderLineChart = function (canvasId, labels, datasets) {
+  window.OpenView = window.OpenView || {};
+  window.OpenView.renderLineChart = function (canvasId, labels, datasets) {
     var canvas = document.getElementById(canvasId);
     if (!canvas || typeof Chart === "undefined") {
       return null;

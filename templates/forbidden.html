@@ -1,0 +1,15 @@
+{% extends "base.html" %} {% block title %}{{ app_name }} &middot; Access
+denied{% endblock %} {% block content %}
+<div class="text-center py-5">
+  <div class="display-1 text-danger"><i class="bi bi-shield-x"></i></div>
+  <h1 class="h3 mt-3">Access denied</h1>
+  <p class="text-secondary">
+    This page requires the
+    <span class="badge text-bg-secondary text-uppercase">{{ required }}</span>
+    role or higher. Your account does not have sufficient permissions.
+  </p>
+  <a href="/" class="btn btn-outline-primary mt-2">
+    <i class="bi bi-house me-1"></i>Back to home
+  </a>
+</div>
+{% endblock %}

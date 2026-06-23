@@ -38,7 +38,8 @@
           <span class="navbar-toggler-icon"></span>
         </button>
         <div class="collapse navbar-collapse" id="mainNav">
-          <ul class="navbar-nav ms-auto mb-2 mb-lg-0">
+          {% set user = request.state.user if request and request.state else None %}
+          <ul class="navbar-nav ms-auto mb-2 mb-lg-0 align-items-lg-center">
             <li class="nav-item">
               <a
                 class="nav-link {% if active_page == 'home' %}active{% endif %}"
@@ -53,6 +54,36 @@
                 >Clusters</a
               >
             </li>
+            {% if user and user.role.value == 'admin' %}
+            <li class="nav-item">
+              <a
+                class="nav-link {% if active_page == 'audit' %}active{% endif %}"
+                href="/audit"
+                ><i class="bi bi-clipboard-check me-1"></i>Audit</a
+              >
+            </li>
+            {% endif %} {% if user %}
+            <li class="nav-item dropdown">
+              <a
+                class="nav-link dropdown-toggle"
+                href="#"
+                role="button"
+                data-bs-toggle="dropdown"
+                aria-expanded="false"
+              >
+                <i class="bi bi-person-circle me-1"></i>{{ user.display_name }}
+              </a>
+              <ul class="dropdown-menu dropdown-menu-end">
+                <li>
+                  <span class="dropdown-item-text small text-secondary">
+                    Role: <span class="badge text-bg-secondary text-uppercase">{{ user.role.value }}</span>
+                  </span>
+                </li>
+                <li><hr class="dropdown-divider" /></li>
+                <li><a class="dropdown-item" href="/logout"><i class="bi bi-box-arrow-right me-1"></i>Log out</a></li>
+              </ul>
+            </li>
+            {% endif %}
           </ul>
         </div>
       </div>

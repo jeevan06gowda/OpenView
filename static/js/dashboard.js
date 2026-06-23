@@ -1,4 +1,4 @@
-// ES Doctor - operations dashboard charts.
+// OpenView - operations dashboard charts.
 //
 // Reads the diagnostics payload embedded by the server in
 // <script id="dashboard-data"> and renders three Chart.js charts:
@@ -34,7 +34,7 @@
     try {
       return JSON.parse(el.textContent);
     } catch (e) {
-      console.error("ES Doctor: could not parse dashboard data", e);
+      console.error("OpenView: could not parse dashboard data", e);
       return null;
     }
   }

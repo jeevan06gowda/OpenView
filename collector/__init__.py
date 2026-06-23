@@ -1,4 +1,4 @@
-"""Collector package for ES Doctor.
+"""Collector package for OpenView.
 
 Collectors are responsible for *gathering* raw diagnostic data from an
 Elasticsearch cluster (cluster health, node stats, shard allocation, etc.).

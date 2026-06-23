@@ -1,4 +1,4 @@
-"""Analyzers package for ES Doctor.
+"""Analyzers package for OpenView.
 
 Analyzers consume the raw data produced by collectors and turn it into
 actionable findings (warnings, recommendations, severity levels). They are

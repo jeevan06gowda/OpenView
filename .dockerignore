@@ -11,8 +11,13 @@ env/
 *.md
 tests/
 
-# Never bake real configuration or certificates into the image.
+# Never bake real configuration, secrets or certificates into the image.
 config/clusters.yaml
 *.pem
 *.crt
 *.key
+logs/
+*.log
+secrets/
+.env
+.env.*

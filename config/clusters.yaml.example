@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# ES Doctor cluster configuration (EXAMPLE)
+# OpenView cluster configuration (EXAMPLE)
 # ---------------------------------------------------------------------------
 # Copy this file to clusters.yaml and edit it for your environment:
 #
@@ -7,14 +7,28 @@
 #
 # This file is the ONLY place that contains environment-specific data. The
 # application image itself is completely generic. Point the app at this file
-# with the ESDOCTOR_CONFIG environment variable (defaults to
+# with the OPENVIEW_CONFIG environment variable (defaults to
 # config/clusters.yaml).
 #
 # Secrets:
-#   Avoid committing real passwords. Use ${ENV_VAR} placeholders and inject
-#   the values at runtime, e.g.:
-#       password: "${ES_PROD_PASSWORD}"
-#   You can also provide an inline default: "${ES_PROD_PASSWORD:-changeme}".
+#   NEVER put plaintext credentials in this file. Reference them with ${...}
+#   placeholders; they are resolved at load time. Resolution order for
+#   "${NAME}" is:
+#       1. environment variable NAME
+#       2. environment variable NAME_FILE -> read that file (Docker convention)
+#       3. file /run/secrets/NAME        (Docker / Swarm / Compose secrets)
+#       4. inline default via "${NAME:-default}"
+#
+#   Explicit forms are also supported:
+#       "${env:NAME}"          # environment variable only
+#       "${file:/path/secret}" # contents of a specific file
+#       "${secret:NAME}"       # file NAME in the secrets dir (/run/secrets)
+#
+#   The secrets directory can be changed with OPENVIEW_SECRETS_DIR.
+#   Examples:
+#       password: "${ES_PROD_PASSWORD}"            # env, *_FILE, or secret file
+#       password: "${secret:es_prod_password}"     # Docker secret
+#       password: "${file:/run/secrets/es_prod}"   # explicit file path
 # ---------------------------------------------------------------------------
 
 clusters:
@@ -61,3 +75,52 @@ clusters:
       verify: true
       ca_cert: /certs/prod-ca.pem
     request_timeout: 20
+
+# ---------------------------------------------------------------------------
+# Security (authentication + role-based access control)
+# ---------------------------------------------------------------------------
+# When `enabled: true`, every non-public page requires login. Passwords are
+# NEVER stored here in plaintext — only bcrypt hashes. Generate a hash with:
+#
+#     python -m security.hash_tool 'your-password'
+#
+# Generate a strong secret key (then inject via OPENVIEW_SECRET_KEY):
+#
+#     python -c "import secrets; print(secrets.token_urlsafe(48))"
+#
+# Roles: admin (full access incl. audit log), operator (view + actions like
+# config reload), readonly (view dashboards only).
+# ---------------------------------------------------------------------------
+security:
+  enabled: true
+  secret_key: "${OPENVIEW_SECRET_KEY}"
+  algorithm: HS256
+  access_token_expire_minutes: 60
+  cookie_secure: false # set true when serving over HTTPS
+  audit_log_path: logs/audit.log
+
+  # Brute-force protection for login / API token issuance (per client IP).
+  rate_limit_enabled: true
+  login_max_attempts: 5
+  login_window_seconds: 60
+
+  # Throttle expensive cluster analysis/scan requests (per user, then IP).
+  analysis_rate_limit_enabled: true
+  analysis_max_requests: 30
+  analysis_window_seconds: 60
+
+  users:
+    # Paste a bcrypt hash directly, or inject it via an env var as shown.
+    # Generate one with: python -m security.hash_tool 'your-password'
+    - username: admin
+      full_name: Platform Admin
+      role: admin
+      password_hash: "${OPENVIEW_ADMIN_HASH}"
+    - username: operator
+      full_name: On-call Operator
+      role: operator
+      password_hash: "${OPENVIEW_OPERATOR_HASH}"
+    - username: viewer
+      full_name: Read Only User
+      role: readonly
+      password_hash: "${OPENVIEW_VIEWER_HASH}"

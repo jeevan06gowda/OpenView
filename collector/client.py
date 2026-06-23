@@ -1,4 +1,4 @@
-"""Reusable Elasticsearch HTTP client for ES Doctor.
+"""Reusable Elasticsearch HTTP client for OpenView.
 
 This module is the single place that talks to Elasticsearch over the network.
 It is intentionally version-agnostic: it speaks the small subset of the REST
