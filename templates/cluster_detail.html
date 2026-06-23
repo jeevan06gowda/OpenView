@@ -16,6 +16,19 @@ cluster.name }}{% endblock %}
   {% endif %}
 {% endmacro %}
 
+{# Sortable table header cell used by the client-side data-table controller. #}
+{% macro sort_th(label, key, numeric=false, extra='') %}
+<th
+  role="button"
+  class="user-select-none {{ extra }}"
+  data-sort-key="{{ key }}"
+  {% if numeric %}data-sort-type="num"{% endif %}
+>
+  {{ label }}
+  <i class="bi bi-arrow-down-up small ms-1 opacity-25" data-role="sort-icon"></i>
+</th>
+{% endmacro %}
+
 {% block content %}
 <nav aria-label="breadcrumb">
   <ol class="breadcrumb">
@@ -290,7 +303,49 @@ cluster.name }}{% endblock %}
 </div>
 {% endmacro %}
 
-<!-- ===================== 2. Node Health Table ===================== -->
+<!-- ===================== 2a. Current Master Node ===================== -->
+{% set master_node = (diagnostics.nodes | selectattr('is_master') | list | first) if diagnostics.nodes else none %}
+<div class="card shadow-sm border-0 mb-4">
+  <div class="card-header bg-body d-flex align-items-center">
+    <i class="bi bi-star-fill text-warning me-2"></i><span class="fw-semibold">Current Master Node</span>
+  </div>
+  <div class="card-body">
+    {% if master_node %}
+    <div class="row g-3 align-items-center">
+      <div class="col-12 col-md-3">
+        <div class="text-secondary small text-uppercase">Node</div>
+        <div class="fw-semibold text-truncate" title="{{ master_node.name or master_node.node_id }}">
+          {{ master_node.name or master_node.node_id }}
+        </div>
+      </div>
+      <div class="col-6 col-md-2">
+        <div class="text-secondary small text-uppercase">Heap %</div>
+        {{ usage_bar(master_node.heap_percent) }}
+      </div>
+      <div class="col-6 col-md-2">
+        <div class="text-secondary small text-uppercase">Disk %</div>
+        {{ usage_bar(master_node.disk_percent) }}
+      </div>
+      <div class="col-4 col-md-1">
+        <div class="text-secondary small text-uppercase">CPU %</div>
+        <div class="fw-semibold">{{ master_node.cpu_percent if master_node.cpu_percent is not none else 'N/A' }}</div>
+      </div>
+      <div class="col-4 col-md-1">
+        <div class="text-secondary small text-uppercase">Shards</div>
+        <div class="fw-semibold">{{ master_node.shards if master_node.shards is not none else 'N/A' }}</div>
+      </div>
+      <div class="col-4 col-md-3">
+        <div class="text-secondary small text-uppercase">Roles</div>
+        <div class="small text-truncate" title="{{ master_node.roles_display }}">{{ master_node.roles_display }}</div>
+      </div>
+    </div>
+    {% else %}
+    <div class="text-secondary small">Current master not detected.</div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- ===================== 2b. Node Health Table ===================== -->
 <div class="card shadow-sm border-0 mb-4">
   <div class="card-header bg-body d-flex align-items-center">
     <i class="bi bi-hdd-stack me-2"></i><span class="fw-semibold">Node Health</span>
@@ -299,87 +354,221 @@ cluster.name }}{% endblock %}
   <div class="card-body">
     {% if diagnostics.errors.get('nodes') %}{{ section_error(diagnostics, 'nodes') }}
     {% elif diagnostics.nodes %}
-    <div class="table-responsive">
-      <table class="table table-sm table-hover align-middle mb-0">
-        <thead>
-          <tr>
-            <th>Node</th>
-            <th style="min-width: 120px;">Heap %</th>
-            <th style="min-width: 120px;">Disk %</th>
-            <th class="text-end">CPU %</th>
-            <th class="text-end">Load (1m)</th>
-            <th class="text-end">Young GC</th>
-            <th class="text-end">Old GC</th>
-            <th class="text-end">Open FDs</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for n in diagnostics.nodes %}
-          <tr>
-            <td>
-              <div class="fw-semibold">{{ n.name or n.node_id }}</div>
-              <div class="text-secondary small">{{ n.roles|join(', ') }}</div>
-            </td>
-            <td>{{ usage_bar(n.heap_percent) }}</td>
-            <td>{{ usage_bar(n.disk_percent) }}</td>
-            <td class="text-end">{{ n.cpu_percent if n.cpu_percent is not none else '—' }}</td>
-            <td class="text-end">{{ n.load_average_1m if n.load_average_1m is not none else '—' }}</td>
-            <td class="text-end">
-              {{ n.young_gc_count if n.young_gc_count is not none else '—' }}
-              <span class="text-secondary small">({{ n.young_gc_millis if n.young_gc_millis is not none else '—' }} ms)</span>
-            </td>
-            <td class="text-end">
-              {{ n.old_gc_count if n.old_gc_count is not none else '—' }}
-              <span class="text-secondary small">({{ n.old_gc_millis if n.old_gc_millis is not none else '—' }} ms)</span>
-            </td>
-            <td class="text-end">
-              {{ n.open_file_descriptors if n.open_file_descriptors is not none else '—' }}
-              {% if n.max_file_descriptors %}<span class="text-secondary small">/ {{ n.max_file_descriptors }}</span>{% endif %}
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+    <div
+      class="js-data-table"
+      data-sort-key="heap"
+      data-sort-dir="desc"
+    >
+      <!-- Quick role filters (combinable; OR semantics) -->
+      <div class="btn-group btn-group-sm flex-wrap mb-3" role="group" aria-label="Node role filters">
+        <button type="button" class="btn btn-outline-primary active" data-role="filter" data-filter="all" aria-pressed="true">All Nodes</button>
+        <button type="button" class="btn btn-outline-primary" data-role="filter" data-filter="data" aria-pressed="false">Data Nodes</button>
+        <button type="button" class="btn btn-outline-primary" data-role="filter" data-filter="master" aria-pressed="false">Master Nodes</button>
+        <button type="button" class="btn btn-outline-primary" data-role="filter" data-filter="ingest" aria-pressed="false">Ingest Nodes</button>
+        <button type="button" class="btn btn-outline-primary" data-role="filter" data-filter="coordinating" aria-pressed="false">Coordinating Nodes</button>
+      </div>
+
+      <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle mb-0" data-role="table">
+          <thead>
+            <tr>
+              {{ sort_th('Node Name', 'name') }}
+              {{ sort_th('Roles', 'roles') }}
+              {{ sort_th('Heap %', 'heap', numeric=true, extra='') }}
+              {{ sort_th('Disk %', 'disk', numeric=true) }}
+              {{ sort_th('CPU %', 'cpu', numeric=true, extra='text-end') }}
+              {{ sort_th('Load Avg', 'load', numeric=true, extra='text-end') }}
+              {{ sort_th('Young GC #', 'ygc', numeric=true, extra='text-end') }}
+              {{ sort_th('Young GC ms', 'ygct', numeric=true, extra='text-end') }}
+              {{ sort_th('Old GC #', 'ogc', numeric=true, extra='text-end') }}
+              {{ sort_th('Old GC ms', 'ogct', numeric=true, extra='text-end') }}
+              {{ sort_th('Open FDs', 'fds', numeric=true, extra='text-end') }}
+            </tr>
+          </thead>
+          <tbody>
+            {% for n in diagnostics.nodes %}
+            <tr
+              data-name="{{ n.name or n.node_id }}"
+              data-roles="{{ n.roles_display }}"
+              data-heap="{{ n.heap_percent if n.heap_percent is not none else -1 }}"
+              data-disk="{{ n.disk_percent if n.disk_percent is not none else -1 }}"
+              data-cpu="{{ n.cpu_percent if n.cpu_percent is not none else -1 }}"
+              data-load="{{ n.load_average_1m if n.load_average_1m is not none else -1 }}"
+              data-ygc="{{ n.young_gc_count if n.young_gc_count is not none else -1 }}"
+              data-ygct="{{ n.young_gc_millis if n.young_gc_millis is not none else -1 }}"
+              data-ogc="{{ n.old_gc_count if n.old_gc_count is not none else -1 }}"
+              data-ogct="{{ n.old_gc_millis if n.old_gc_millis is not none else -1 }}"
+              data-fds="{{ n.open_file_descriptors if n.open_file_descriptors is not none else -1 }}"
+              data-filter-tokens="{{ n.role_categories|join(' ') }}"
+            >
+              <td>
+                <span class="fw-semibold">{{ n.name or n.node_id }}</span>
+                {% if n.is_master %}<i class="bi bi-star-fill text-warning ms-1" title="Current master"></i>{% endif %}
+              </td>
+              <td class="small text-secondary">{{ n.roles_display }}</td>
+              <td style="min-width: 120px;">{{ usage_bar(n.heap_percent) }}</td>
+              <td style="min-width: 120px;">{{ usage_bar(n.disk_percent) }}</td>
+              <td class="text-end">{{ n.cpu_percent if n.cpu_percent is not none else '—' }}</td>
+              <td class="text-end">{{ n.load_average_1m if n.load_average_1m is not none else '—' }}</td>
+              <td class="text-end">{{ n.young_gc_count if n.young_gc_count is not none else '—' }}</td>
+              <td class="text-end">{{ n.young_gc_millis if n.young_gc_millis is not none else '—' }}</td>
+              <td class="text-end">{{ n.old_gc_count if n.old_gc_count is not none else '—' }}</td>
+              <td class="text-end">{{ n.old_gc_millis if n.old_gc_millis is not none else '—' }}</td>
+              <td class="text-end">
+                {{ n.open_file_descriptors if n.open_file_descriptors is not none else '—' }}
+                {% if n.max_file_descriptors %}<span class="text-secondary small">/ {{ n.max_file_descriptors }}</span>{% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="text-secondary small mt-3 d-none" data-role="empty">
+        No nodes match the selected filters.
+      </div>
     </div>
     {% else %}<div class="text-secondary small">No node data available.</div>{% endif %}
   </div>
 </div>
 
-<!-- ===================== 3. Largest Indices Table ===================== -->
+<!-- ===================== 3. Indices Table ===================== -->
+{% set phase_color = {'hot': 'danger', 'warm': 'warning', 'cold': 'info', 'frozen': 'primary', 'delete': 'dark'} %}
 <div class="card shadow-sm border-0 mb-4">
   <div class="card-header bg-body d-flex align-items-center">
-    <i class="bi bi-archive me-2"></i><span class="fw-semibold">Largest Indices</span>
-    <span class="badge text-bg-light border ms-2">{{ largest_indices|length }}</span>
+    <i class="bi bi-archive me-2"></i><span class="fw-semibold">Indices</span>
+    <span class="badge text-bg-light border ms-2">{{ diagnostics.indices|length }}</span>
   </div>
   <div class="card-body">
     {% if diagnostics.errors.get('indices') %}{{ section_error(diagnostics, 'indices') }}
-    {% elif largest_indices %}
-    <div class="table-responsive">
-      <table class="table table-sm table-hover align-middle mb-0">
-        <thead>
-          <tr>
-            <th>Index</th>
-            <th>Health</th>
-            <th class="text-end">Docs</th>
-            <th class="text-end">Store size</th>
-            <th class="text-end">Shards</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for idx in largest_indices %}
-          <tr>
-            <td class="fw-semibold">{{ idx.name }}</td>
-            <td><span class="badge text-bg-{{ idx.health_color }}">{{ idx.health or '—' }}</span></td>
-            <td class="text-end">{{ '{:,}'.format(idx.doc_count) if idx.doc_count is not none else '—' }}</td>
-            <td class="text-end">{{ idx.store_size_human }}</td>
-            <td class="text-end">
-              {{ idx.shard_count if idx.shard_count is not none else '—' }}
-              {% if idx.primaries is not none %}<span class="text-secondary small">({{ idx.primaries }}p / {{ idx.replicas if idx.replicas is not none else 0 }}r)</span>{% endif %}
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+    {% elif diagnostics.indices %}
+    <!--
+      Every index is rendered up-front; search, sorting and pagination are fully
+      client-side (static/js/data-table.js), so paging/expanding never re-fetches.
+      Alias / ILM / template metadata is collected once cluster-wide (see
+      collector/indices.py) and shown as N/A when unavailable.
+    -->
+    <div
+      class="js-data-table"
+      data-default-page-size="10"
+      data-sort-key="size"
+      data-sort-dir="desc"
+    >
+      <!-- Controls -->
+      <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">
+        <div class="input-group input-group-sm" style="max-width: 18rem;">
+          <span class="input-group-text"><i class="bi bi-search"></i></span>
+          <input
+            type="search"
+            class="form-control"
+            data-role="search"
+            placeholder="Search by index name…"
+            aria-label="Search indices by name"
+            autocomplete="off"
+          />
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <label class="small text-secondary mb-0">Show</label>
+          <select
+            class="form-select form-select-sm w-auto"
+            data-role="page-size"
+            aria-label="Rows per page"
+          >
+            <option value="10" selected>10</option>
+            <option value="20">20</option>
+            <option value="50">50</option>
+            <option value="100">100</option>
+            <option value="all">All</option>
+          </select>
+          <button
+            type="button"
+            class="btn btn-sm btn-outline-secondary"
+            data-role="toggle"
+            aria-expanded="false"
+          >
+            <i class="bi bi-arrows-expand me-1" data-role="toggle-icon"></i
+            ><span data-role="toggle-label">Expand all</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle mb-0" data-role="table">
+          <thead>
+            <tr>
+              {{ sort_th('Index', 'name') }}
+              {{ sort_th('Health', 'health') }}
+              {{ sort_th('Docs', 'docs', numeric=true, extra='text-end') }}
+              {{ sort_th('Store Size', 'size', numeric=true, extra='text-end') }}
+              {{ sort_th('Pri', 'pri', numeric=true, extra='text-end') }}
+              {{ sort_th('Rep', 'rep', numeric=true, extra='text-end') }}
+              {{ sort_th('Total', 'total', numeric=true, extra='text-end') }}
+              {{ sort_th('Density', 'density', numeric=true, extra='text-end') }}
+              <th>Alias</th>
+              {{ sort_th('ILM Policy', 'policy') }}
+              {{ sort_th('Phase', 'phase') }}
+              <th>Action</th>
+              {{ sort_th('Template', 'template') }}
+              <th>Legacy Tpl</th>
+              <th>Created</th>
+              {{ sort_th('Age', 'age', numeric=true, extra='text-end') }}
+            </tr>
+          </thead>
+          <tbody>
+            {% for idx in diagnostics.indices %}
+            <tr
+              data-search="{{ idx.name|lower }}"
+              data-name="{{ idx.name }}"
+              data-health="{{ idx.health or '' }}"
+              data-docs="{{ idx.doc_count if idx.doc_count is not none else -1 }}"
+              data-size="{{ idx.store_size_bytes if idx.store_size_bytes is not none else -1 }}"
+              data-pri="{{ idx.primary_shards if idx.primary_shards is not none else -1 }}"
+              data-rep="{{ idx.replica_shards if idx.replica_shards is not none else -1 }}"
+              data-total="{{ idx.total_shards if idx.total_shards is not none else -1 }}"
+              data-density="{{ '%.4f'|format(idx.shard_density) if idx.shard_density is not none else -1 }}"
+              data-policy="{{ idx.ilm_policy or '' }}"
+              data-phase="{{ idx.ilm_phase or '' }}"
+              data-template="{{ idx.index_template or '' }}"
+              data-age="{{ '%.4f'|format(idx.age_days) if idx.age_days is not none else -1 }}"
+            >
+              <td class="fw-semibold text-break">{{ idx.name }}</td>
+              <td><span class="badge text-bg-{{ idx.health_color }}">{{ idx.health or 'N/A' }}</span></td>
+              <td class="text-end">{{ '{:,}'.format(idx.doc_count) if idx.doc_count is not none else '—' }}</td>
+              <td class="text-end">{{ idx.store_size_human }}</td>
+              <td class="text-end">{{ idx.primary_shards if idx.primary_shards is not none else '—' }}</td>
+              <td class="text-end">{{ idx.replica_shards if idx.replica_shards is not none else '—' }}</td>
+              <td class="text-end">
+                {{ idx.total_shards if idx.total_shards is not none else '—' }}
+                {% if idx.oversharded %}<span class="badge text-bg-warning ms-1" title="Many shards for very little data"><i class="bi bi-exclamation-triangle-fill"></i> oversharded</span>{% endif %}
+              </td>
+              <td class="text-end small">{{ idx.shard_density_human }}</td>
+              <td class="small">{{ idx.aliases_display }}</td>
+              <td class="small">{{ idx.ilm_policy or 'N/A' }}</td>
+              <td>
+                {% if idx.ilm_phase %}<span class="badge text-bg-{{ phase_color.get(idx.ilm_phase|lower, 'secondary') }}">{{ idx.ilm_phase }}</span>{% else %}<span class="text-secondary small">N/A</span>{% endif %}
+              </td>
+              <td class="small">{{ idx.ilm_action or 'N/A' }}</td>
+              <td class="small">{{ idx.index_template or 'N/A' }}</td>
+              <td class="small">{{ idx.legacy_template or 'N/A' }}</td>
+              <td class="small text-nowrap">{{ idx.creation_date_human }}</td>
+              <td class="text-end small">{{ idx.age_human }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <!-- No-match message (hidden unless a search filters everything out) -->
+      <div class="text-secondary small mt-3 d-none" data-role="empty">
+        No indices match your search.
+      </div>
+
+      <!-- Footer: range summary + pagination -->
+      <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mt-3">
+        <div class="small text-secondary" data-role="summary"></div>
+        <nav aria-label="Indices pagination">
+          <ul class="pagination pagination-sm mb-0" data-role="pagination"></ul>
+        </nav>
+      </div>
     </div>
     {% else %}<div class="text-secondary small">No indices found.</div>{% endif %}
   </div>
@@ -621,7 +810,7 @@ cluster.name }}{% endblock %}
             </tbody>
           </table>
         </div>
-        {% else %}<div class="text-success small"><i class="bi bi-check-circle me-1"></i>No long-running tasks.</div>{% endif %}
+        {% else %}<div class="text-success small"><i class="bi bi-check-circle me-1"></i>No long running tasks found</div>{% endif %}
       </div>
     </div>
   </div>
@@ -727,4 +916,5 @@ cluster.name }}{% endblock %}
 
 {% block scripts %}
 <script src="/static/js/dashboard.js"></script>
+<script src="/static/js/data-table.js"></script>
 {% endblock %}

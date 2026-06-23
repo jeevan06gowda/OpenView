@@ -4,11 +4,22 @@ Reads the Tasks API (``GET /_tasks?detailed=true&group_by=none``, available on
 6.x/7.x/8.x) and surfaces tasks that have been running longer than a threshold.
 Long-running tasks (slow searches, big reindex/force-merge jobs, stuck
 operations) are a common source of resource pressure.
+
+The Tasks API returns *different shapes* for the ``tasks`` field depending on
+the ``group_by`` parameter and the Elasticsearch version:
+
+* ``group_by=none``    -> ``tasks`` is a **list** of task objects.
+* ``group_by=parents`` -> ``tasks`` is a **dict** keyed by task id.
+* ``group_by=nodes``   -> tasks live under ``nodes.<nodeId>.tasks`` (dict).
+
+This collector normalises all of these (plus missing/empty/malformed payloads)
+into a flat list, and never raises on a structural surprise — at worst it
+returns an empty result so the UI can render "No long running tasks found".
 """
 
 from __future__ import annotations
 
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, Field
 
@@ -44,18 +55,88 @@ class LongRunningTasks(BaseModel):
     threshold_ms: int = LONG_RUNNING_TASK_MS
 
 
+def _task_id_from_body(body: Dict[str, Any]) -> str:
+    """Best-effort task id for list-shaped responses (``group_by=none``).
+
+    Elasticsearch identifies a task as ``<nodeId>:<taskNumber>``; fall back to
+    whatever identifying fields are present so we always have a stable string.
+    """
+
+    node = body.get("node")
+    number = body.get("id")
+    if node is not None and number is not None:
+        return f"{node}:{number}"
+    if number is not None:
+        return str(number)
+    return str(body.get("task_id") or "unknown")
+
+
+def _parse_nanos(value: Any) -> Optional[int]:
+    """Convert ``running_time_in_nanos`` to milliseconds, tolerating junk."""
+    if value is None:
+        return None
+    try:
+        return int(float(value) / 1_000_000)
+    except (TypeError, ValueError):
+        return None
+
+
+def _iter_task_entries(data: Any) -> List[Tuple[str, Dict[str, Any]]]:
+    """Normalise any Tasks-API payload into ``(task_id, body)`` pairs.
+
+    Handles dict-shaped, list-shaped and nodes-grouped responses across ES
+    6.x/7.x/8.x, and silently ignores anything malformed (non-dict payloads,
+    non-dict task bodies, missing keys) rather than raising.
+    """
+
+    entries: List[Tuple[str, Dict[str, Any]]] = []
+    if not isinstance(data, dict):
+        return entries
+
+    def _add(task_id: str, body: Any) -> None:
+        if isinstance(body, dict):
+            entries.append((task_id, body))
+
+    tasks = data.get("tasks")
+    if isinstance(tasks, dict):
+        # group_by=parents (or any dict keyed by task id).
+        for task_id, body in tasks.items():
+            _add(str(task_id), body)
+    elif isinstance(tasks, list):
+        # group_by=none -> a flat list of task objects.
+        for body in tasks:
+            if isinstance(body, dict):
+                _add(_task_id_from_body(body), body)
+
+    # group_by=nodes -> nodes.<nodeId>.tasks (dict or list). Also covers
+    # responses where both keys happen to be present.
+    nodes = data.get("nodes")
+    if isinstance(nodes, dict):
+        for node_body in nodes.values():
+            if not isinstance(node_body, dict):
+                continue
+            node_tasks = node_body.get("tasks")
+            if isinstance(node_tasks, dict):
+                for task_id, body in node_tasks.items():
+                    _add(str(task_id), body)
+            elif isinstance(node_tasks, list):
+                for body in node_tasks:
+                    if isinstance(body, dict):
+                        _add(_task_id_from_body(body), body)
+
+    return entries
+
+
 async def collect_long_running_tasks(
     client: ElasticsearchClient,
 ) -> LongRunningTasks:
     data: Any = await client.get_json(
         "/_tasks", params={"detailed": "true", "group_by": "none"}
     )
-    raw = (data or {}).get("tasks") or {}
 
     tasks: List[LongRunningTask] = []
-    for task_id, body in raw.items():
-        nanos = body.get("running_time_in_nanos")
-        running_ms = int(nanos / 1_000_000) if nanos is not None else None
+    for task_id, body in _iter_task_entries(data):
+        running_ms = _parse_nanos(body.get("running_time_in_nanos"))
         if running_ms is None or running_ms < LONG_RUNNING_TASK_MS:
             continue
         tasks.append(
